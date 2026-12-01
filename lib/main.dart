@@ -22,7 +22,8 @@ void main() async {
   await GetStorage.init();
   await di.init();
 
-  if (!kIsWeb) {
+  if (defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS) {
     final facebookAppEvents = FacebookAppEvents();
     await facebookAppEvents.logEvent(name: 'fb_mobile_activate_app');
   }

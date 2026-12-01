@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import 'package:own_holiday_app/utils/app_colors.dart';
 import 'package:own_holiday_app/modules/account/controller/account_controller.dart';
 import '../controller/member_details_controller.dart';
+import '../financial_year.dart';
 import '../../login/model/user_model.dart';
 
 class BookHolidayView extends StatefulWidget {
@@ -85,9 +86,7 @@ class _BookHolidayViewState extends State<BookHolidayView> {
 
         final totalSlots = dynamicSlots.length;
         final bookings = u.holidayBookings ?? [];
-        final startDate = u.membership?.purchasedAt != null
-            ? DateTime.tryParse(u.membership!.purchasedAt!) ?? DateTime.now()
-            : DateTime.now();
+        final startDate = membershipFinancialYearStart(u);
 
         final requestedCount =
             bookings.where((b) => ['booking', 'pending'].contains(b.status?.toLowerCase())).length;
@@ -156,6 +155,9 @@ class _BookHolidayViewState extends State<BookHolidayView> {
                 const SizedBox(height: 12),
 
                 // ── Slots List ───────────────────────────────────────────
+                if (startDate == null && totalSlots > 0)
+                  const Text('Holiday access will appear once the membership start date is available.')
+                else if (startDate != null)
                 ListView.separated(
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
@@ -166,38 +168,8 @@ class _BookHolidayViewState extends State<BookHolidayView> {
                     final slotModel = dynamicSlots.isNotEmpty ? dynamicSlots[i] : null;
                     final slot = slotModel?.slotNumber ?? (i + 1);
                     
-                    DateTime from = DateTime(startDate.year + i, startDate.month, startDate.day);
-                    DateTime to = DateTime(startDate.year + i + 1, startDate.month, startDate.day);
-                    
-                    if (dynamicSlots.isNotEmpty) {
-                      if (slotModel?.validFrom != null) {
-                        try {
-                          final str = slotModel!.validFrom!;
-                          if (str.contains('/')) {
-                            final parts = str.split('/');
-                            if (parts.length >= 3) {
-                              from = DateTime(int.parse(parts[2].split(' ').first), int.parse(parts[1]), int.parse(parts[0]));
-                            }
-                          } else {
-                            from = DateTime.tryParse(str) ?? from;
-                          }
-                        } catch (_) {}
-                      }
-                      
-                      if (slotModel?.validTo != null) {
-                        try {
-                          final str = slotModel!.validTo!;
-                          if (str.contains('/')) {
-                            final parts = str.split('/');
-                            if (parts.length >= 3) {
-                              to = DateTime(int.parse(parts[2].split(' ').first), int.parse(parts[1]), int.parse(parts[0]));
-                            }
-                          } else {
-                            to = DateTime.tryParse(str) ?? to;
-                          }
-                        } catch (_) {}
-                      }
-                    }
+                    final from = holidaySlotStart(startDate, slot - 1);
+                    final to = holidaySlotEnd(startDate, slot - 1);
 
                     final lengthOfStay = slotModel?.lengthOfStay ?? defaultLengthOfStay;
                     final booking =
@@ -497,6 +469,14 @@ class _SlotCard extends StatelessWidget {
 
   Widget _buildActionButton() {
     final b = booking;
+    final expired = indiaCalendarDate(DateTime.now()).isAfter(validTo);
+    if (expired && (b == null || b.status?.toLowerCase() == 'rejected' || b.status?.toLowerCase() == 'cancelled')) {
+      return Text('EXPIRED', style: GoogleFonts.montserrat(
+        fontSize: 10.0,
+        fontWeight: FontWeight.bold,
+        color: const Color(0xFFBE123C),
+      ));
+    }
     if (b == null || b.status?.toLowerCase() == 'rejected' || b.status?.toLowerCase() == 'cancelled') {
       return ElevatedButton(
         onPressed: onBook,
@@ -927,14 +907,16 @@ class _BookingSheetState extends State<_BookingSheet> {
   Widget _buildDateButton(DateTime? date, Function(DateTime) onSelect) {
     return InkWell(
       onTap: () async {
+        final today = indiaCalendarDate(DateTime.now());
+        if (today.isAfter(widget.validTo)) {
+          Get.snackbar('Holiday access expired', 'This holiday access has expired.');
+          return;
+        }
+        final firstDate = widget.validFrom.isAfter(today) ? widget.validFrom : today;
         final d = await showDatePicker(
           context: context,
-          initialDate: widget.validFrom.isAfter(DateTime.now())
-              ? widget.validFrom
-              : DateTime.now(),
-          firstDate: widget.validFrom.isAfter(DateTime.now())
-              ? widget.validFrom
-              : DateTime.now(),
+          initialDate: firstDate,
+          firstDate: firstDate,
           lastDate: widget.validTo,
         );
         if (d != null) onSelect(d);

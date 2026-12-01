@@ -316,6 +316,7 @@ class PaymentModel {
   final String? status;
   final String? method;
   final String? paidAt;
+  final String? membershipTierId;
   final String? membershipTierName;
   final String? period;
   final String? email;
@@ -333,6 +334,7 @@ class PaymentModel {
     this.status,
     this.method,
     this.paidAt,
+    this.membershipTierId,
     this.membershipTierName,
     this.period,
     this.email,
@@ -352,6 +354,7 @@ class PaymentModel {
       status: json['status'],
       method: json['method'],
       paidAt: json['paidAt'],
+      membershipTierId: json['membershipTierId'],
       membershipTierName: json['membershipTierName'],
       period: json['period'],
       email: json['email'],
@@ -371,6 +374,7 @@ class PaymentModel {
     'status': status,
     'method': method,
     'paidAt': paidAt,
+    'membershipTierId': membershipTierId,
     'membershipTierName': membershipTierName,
     'period': period,
     'email': email,

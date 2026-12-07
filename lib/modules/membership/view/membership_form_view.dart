@@ -279,11 +279,20 @@ class MembershipFormView extends StatelessWidget {
     // Instantiate controller
     final controller = Get.find<MembershipFormController>();
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) _leaveForm(context, controller);
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => _leaveForm(context, controller),
+        ),
         titleSpacing: 0,
         leadingWidth: 40,
         title: Transform.translate(
@@ -372,6 +381,22 @@ class MembershipFormView extends StatelessWidget {
 
                   // Form Content
                   Obx(() {
+                    if (controller.isLoading.value && controller.currentStep.value == 2) {
+                      return const SizedBox.shrink();
+                    }
+                    if (controller.resumeError.value.isNotEmpty) {
+                      return Column(
+                        children: [
+                          Text(controller.resumeError.value),
+                          const SizedBox(height: 12),
+                          const Text('Please try again. Do not pay again if you have already paid.'),
+                          TextButton(
+                            onPressed: controller.loadPaidProfile,
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      );
+                    }
                     if (controller.currentStep.value == 1) {
                       return _buildStep1(context, controller);
                     } else {
@@ -396,7 +421,37 @@ class MembershipFormView extends StatelessWidget {
           ),
         ],
       ),
+      ),
     );
+  }
+
+  Future<void> _leaveForm(
+    BuildContext context,
+    MembershipFormController controller, {
+    bool goToProfile = false,
+  }) async {
+    if (controller.currentStep.value == 2 && controller.resumeError.value.isEmpty) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Complete details later?'),
+          content: const Text(
+            'You can resume from your member profile without paying again. Unsaved details and selected files will be lost.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Stay')),
+            TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Leave')),
+          ],
+        ),
+      );
+      if (leave != true) return;
+    }
+    if (!context.mounted) return;
+    if (goToProfile) {
+      Get.offNamed(Routes.MEMBER_DETAILS);
+    } else {
+      Get.back();
+    }
   }
 
   Widget _buildStep1(
@@ -1056,6 +1111,17 @@ class MembershipFormView extends StatelessWidget {
         ),
         const SizedBox(height: 20),
         Obx(
+          () => controller.paymentNeedsReview.value
+              ? const Padding(
+                  padding: EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    'Payment could not be confirmed. Please do not pay again; contact support.',
+                    style: TextStyle(color: Colors.red),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+        Obx(
           () => SizedBox(
             width: double.infinity,
             height: 48,
@@ -1068,7 +1134,7 @@ class MembershipFormView extends StatelessWidget {
                   borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              onPressed: controller.isLoading.value
+              onPressed: controller.isLoading.value || controller.paymentNeedsReview.value
                   ? null
                   : controller.proceedToPayment,
               child: controller.isLoading.value
@@ -1102,6 +1168,17 @@ class MembershipFormView extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          color: const Color(0xFFFFF8E1),
+          child: const Text(
+            'Payment successful. No further payment is needed. You can finish later from your profile. Unsaved details and selected files will be lost if you leave.',
+          ),
+        ),
+        TextButton(
+          onPressed: () => _leaveForm(context, controller, goToProfile: true),
+          child: const Text('Complete Later - Go to Profile'),
+        ),
         _buildFamilyDetails(context, controller),
         const SizedBox(height: 24),
         Text(
@@ -1117,7 +1194,7 @@ class MembershipFormView extends StatelessWidget {
         Obx(
           () => _buildFileRow(
             'Profile Image',
-            controller.profileImageFile.value?.name ?? 'No file chosen',
+            controller.profileImageFile.value?.name ?? controller.documentLabel('profileImage'),
             () => controller.pickFile('profileImage'),
             prefixIcon: Icons.image_outlined,
           ),
@@ -1126,7 +1203,7 @@ class MembershipFormView extends StatelessWidget {
         Obx(
           () => _buildFileRow(
             'Aadhaar Card',
-            controller.idProofFile.value?.name ?? 'No file chosen',
+            controller.idProofFile.value?.name ?? controller.documentLabel('idProof'),
             () => controller.pickFile('idProof'),
             prefixIcon: Icons.credit_card_outlined,
           ),
@@ -1143,7 +1220,7 @@ class MembershipFormView extends StatelessWidget {
         Obx(
           () => _buildFileRow(
             'Upload Proof',
-            controller.addressProofFile.value?.name ?? 'No file chosen',
+            controller.addressProofFile.value?.name ?? controller.documentLabel('addressProof'),
             () => controller.pickFile('addressProof'),
             prefixIcon: Icons.upload_file_outlined,
           ),
@@ -1309,7 +1386,9 @@ class MembershipFormView extends StatelessWidget {
                     child: DropdownButton<int>(
                       value: controller.numberOfChildren.value,
                       items: List.generate(
-                        5,
+                        controller.numberOfChildren.value > 4
+                            ? controller.numberOfChildren.value + 1
+                            : 5,
                         (index) => DropdownMenuItem(
                           value: index,
                           child: Text(index.toString()),
@@ -1808,7 +1887,13 @@ class MembershipFormView extends StatelessWidget {
               color: Colors.grey,
               size: 16,
             ),
-            items: items.map((item) {
+            items: [
+              ...items,
+              if (rxValue.value != null &&
+                  rxValue.value!.isNotEmpty &&
+                  !items.contains(rxValue.value))
+                rxValue.value!,
+            ].map((item) {
               return DropdownMenuItem<String>(value: item, child: Text(item));
             }).toList(),
             onChanged: enabled

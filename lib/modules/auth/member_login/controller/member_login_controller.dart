@@ -66,7 +66,7 @@ class MemberLoginController extends GetxController {
       
       final accountController = Get.find<AccountController>();
       user.value = dummyUser;
-      accountController.saveUser(dummyUser);
+      await accountController.saveUser(dummyUser);
       
       Get.snackbar(
         'Success',
@@ -97,7 +97,7 @@ class MemberLoginController extends GetxController {
         
         final accountController = Get.find<AccountController>();
         if (user.value != null) {
-          accountController.saveUser(user.value!);
+          await accountController.saveUser(user.value!);
         }
         
         // Dynamically fetch full profile details (including membership details)

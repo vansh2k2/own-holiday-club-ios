@@ -46,7 +46,7 @@ class AccountController extends GetxController {
       // Handle different API response formats (with success key or just user key)
       if (response.statusCode == 200 && (data['user'] != null)) {
         userData.value = UserModel.fromJson(data['user']);
-        saveUser(userData.value!); // Update saved data
+        await saveUser(userData.value!); // Update saved data
       }
     } catch (e) {
       // Profile fetch failed silently
@@ -58,10 +58,10 @@ class AccountController extends GetxController {
   // Alias for convenience
   Future<void> refreshProfile() => fetchProfile();
 
-  void saveUser(UserModel user) {
+  Future<void> saveUser(UserModel user) async {
     userData.value = user;
     isLoggedIn.value = true;
-    storage.write(USER_KEY, user.toJson());
+    await storage.write(USER_KEY, user.toJson());
   }
 
   Future<bool> updateMemberProfile(dynamic updateData) async {

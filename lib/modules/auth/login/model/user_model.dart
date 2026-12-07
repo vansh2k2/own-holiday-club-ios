@@ -20,6 +20,20 @@ class UserModel {
   final AddressModel? officeAddress;
   final List<SlotModel>? slots;
 
+  bool get hasPendingMembershipDetails {
+    if ((membershipId ?? '').trim().isEmpty) return false;
+    final spouseDetails = spouse;
+    final spouseComplete = maritalStatus != 'Married' ||
+        ((spouseDetails?.name ?? '').trim().isNotEmpty &&
+            (spouseDetails?.dob ?? '').trim().isNotEmpty &&
+            (spouseDetails?.mobile ?? '').replaceAll(RegExp(r'\D'), '').length == 10 &&
+            RegExp(r'\S+@\S+\.\S+').hasMatch((spouseDetails?.email ?? '').trim()));
+    return !(documents?.hasIdProof == true &&
+        documents?.hasAddressProof == true &&
+        (documents?.addressProofType ?? '').trim().isNotEmpty &&
+        spouseComplete);
+  }
+
   UserModel({
     this.id,
     this.name,
@@ -87,7 +101,10 @@ class UserModel {
     'membershipId': membershipId,
     'membership': membership?.toJson(),
     'spouse': spouse?.toJson(),
-    'documents': documents?.toJson(),
+    'documents': {
+      ...?documents?.toJson(),
+      'profileImage': {'url': profileImage},
+    },
     'holidayBookings': holidayBookings?.map((i) => i.toJson()).toList(),
     'payments': payments?.map((i) => i.toJson()).toList(),
     'residenceAddress': residenceAddress?.toJson(),
@@ -235,8 +252,17 @@ class UserDocuments {
   final String? idProofUrl;
   final String? addressProofType;
   final String? addressProofUrl;
+  final bool hasIdProof;
+  final bool hasAddressProof;
 
-  UserDocuments({this.idProofType, this.idProofUrl, this.addressProofType, this.addressProofUrl});
+  UserDocuments({
+    this.idProofType,
+    this.idProofUrl,
+    this.addressProofType,
+    this.addressProofUrl,
+    this.hasIdProof = false,
+    this.hasAddressProof = false,
+  });
 
   factory UserDocuments.fromJson(Map<String, dynamic> json) {
     return UserDocuments(
@@ -244,12 +270,20 @@ class UserDocuments {
       idProofUrl: json['idProof']?['url'],
       addressProofType: json['addressProof']?['proofType'],
       addressProofUrl: json['addressProof']?['url'],
+      hasIdProof: _hasDocument(json['idProof']),
+      hasAddressProof: _hasDocument(json['addressProof']),
     );
   }
 
+  static bool _hasDocument(dynamic document) =>
+      document is Map &&
+      ((document['url']?.toString().isNotEmpty ?? false) ||
+          (document['dataUrl']?.toString().isNotEmpty ?? false) ||
+          document['available'] == true);
+
   Map<String, dynamic> toJson() => {
-    'idProof': {'proofType': idProofType, 'url': idProofUrl},
-    'addressProof': {'proofType': addressProofType, 'url': addressProofUrl},
+    'idProof': {'proofType': idProofType, 'url': idProofUrl, 'available': hasIdProof},
+    'addressProof': {'proofType': addressProofType, 'url': addressProofUrl, 'available': hasAddressProof},
   };
 }
 

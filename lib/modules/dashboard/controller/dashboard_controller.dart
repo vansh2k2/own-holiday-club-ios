@@ -115,7 +115,7 @@ class DashboardController extends GetxController {
 
     Get.dialog(
       PopScope(
-        canPop: false,
+        canPop: true,
         child: Dialog.fullscreen(
           backgroundColor: Colors.transparent,
 
@@ -197,6 +197,21 @@ class DashboardController extends GetxController {
                                 FilterQuality.high,
                           ),
                         ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    top: constraints.maxHeight * .45 - 52,
+                    right: 12,
+                    child: SafeArea(
+                      child: IconButton(
+                        tooltip: 'Close offer',
+                        onPressed: () => Get.back(),
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: Colors.black,
+                        ),
+                        icon: const Icon(Icons.close),
                       ),
                     ),
                   ),

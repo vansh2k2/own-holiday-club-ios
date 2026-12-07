@@ -17,6 +17,10 @@ import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
 import 'package:own_holiday_app/utils/razorpay_web_platform.dart';
 
+class ResumeMembershipDetails {
+  const ResumeMembershipDetails();
+}
+
 class MembershipFormController extends GetxController {
   final MembershipRepo membershipRepo = Get.find();
   final AuthRepo authRepo = Get.find();
@@ -24,7 +28,10 @@ class MembershipFormController extends GetxController {
 
   var currentStep = 1.obs;
   var isLoading = false.obs;
+  final resumeError = ''.obs;
+  final paymentNeedsReview = false.obs;
   Map<String, dynamic>? savedRazorpayOptions;
+  Map<String, dynamic>? _savedProfile;
 
   late MembershipTier selectedTier;
 
@@ -143,17 +150,115 @@ class MembershipFormController extends GetxController {
   @override
   void onInit() {
     super.onInit();
-    selectedTier = Get.arguments as MembershipTier;
-    _razorpay = Razorpay();
-    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess);
-    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError);
-    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
+    final arguments = Get.arguments;
+    final account = Get.find<AccountController>();
+    final user = account.userData.value;
+    final resume = arguments is ResumeMembershipDetails;
+    selectedTier = arguments is MembershipTier
+        ? arguments
+        : MembershipTier(
+            id: user?.membership?.tierId ?? '',
+            name: user?.membership?.name ?? 'Your Membership',
+            price: user?.membership?.price ?? '',
+            duration: user?.membership?.duration,
+            features: const [],
+          );
+    if (resume ||
+        (user?.hasPendingMembershipDetails == true &&
+            user?.membership?.tierId == selectedTier.id)) {
+      currentStep.value = 2;
+      loadPaidProfile(requirePending: !resume);
+    }
+    if (!kIsWeb) {
+      _razorpay = Razorpay();
+      _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _handlePaymentSuccess);
+      _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _handlePaymentError);
+      _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _handleExternalWallet);
+    }
     _fetchCountries();
+  }
+
+  Future<void> loadPaidProfile({bool requirePending = false}) async {
+    final account = Get.find<AccountController>();
+    final userId = account.userData.value?.id ?? '';
+    isLoading.value = true;
+    resumeError.value = '';
+    try {
+      if (userId.isEmpty) throw Exception('Please sign in to your member account.');
+      final response = await authRepo.getProfile(userId);
+      final data = _decodeApiResponse(response);
+      final profile = data['user'];
+      if (response.statusCode != 200 || profile is! Map<String, dynamic>) {
+        throw Exception(data['message'] ?? 'Unable to load your membership.');
+      }
+      final user = UserModel.fromJson(profile);
+      if ((user.membershipId ?? '').trim().isEmpty) {
+        throw Exception('Paid membership not found. Please contact support.');
+      }
+      await account.saveUser(user);
+      if (requirePending &&
+          (user.membership?.tierId != selectedTier.id ||
+              !user.hasPendingMembershipDetails)) {
+        currentStep.value = 1;
+        return;
+      }
+      _savedProfile = profile;
+      _restoreFamilyDetails(profile);
+      currentStep.value = 2;
+    } catch (error) {
+      resumeError.value = error.toString().replaceFirst('Exception: ', '');
+    } finally {
+      isLoading.value = false;
+    }
+  }
+
+  void _restoreFamilyDetails(Map<String, dynamic> profile) {
+    selectedMarried.value = profile['maritalStatus']?.toString();
+    anniversaryController.text = profile['anniversary']?.toString() ?? '';
+    final spouse = profile['spouse'] is Map
+        ? Map<String, dynamic>.from(profile['spouse'])
+        : <String, dynamic>{};
+    spouseNameController.text = spouse['name']?.toString() ?? '';
+    spouseDobController.text = spouse['dob']?.toString() ?? '';
+    spouseMobileController.text = spouse['mobile']?.toString() ?? '';
+    spouseEmailController.text = spouse['email']?.toString() ?? '';
+    final children = profile['familyMembers'] is List
+        ? profile['familyMembers'] as List
+        : [];
+    updateChildrenCount(children.length);
+    for (var index = 0; index < children.length; index++) {
+      final child = children[index] is Map ? children[index] as Map : {};
+      childrenNameControllers[index].text = child['name']?.toString() ?? '';
+      childrenDobControllers[index].text = child['dob']?.toString() ?? '';
+      final gender = child['gender']?.toString() ?? '';
+      childrenGenderOptions[index].value = gender.isEmpty ? null : gender;
+    }
+    final proofType = _savedDocument('addressProof')['proofType']?.toString() ?? '';
+    selectedAddressProof.value = proofType.isEmpty ? null : proofType;
+  }
+
+  Map<String, dynamic> _savedDocument(String key) {
+    final documents = _savedProfile?['documents'];
+    final document = documents is Map ? documents[key] : null;
+    return document is Map ? Map<String, dynamic>.from(document) : {};
+  }
+
+  bool _hasSavedDocument(String key) {
+    final document = _savedDocument(key);
+    return (document['url']?.toString().isNotEmpty ?? false) ||
+        (document['dataUrl']?.toString().isNotEmpty ?? false);
+  }
+
+  String documentLabel(String key) {
+    final document = _savedDocument(key);
+    if (!_hasSavedDocument(key)) return 'No file chosen';
+    final name = document['name']?.toString() ?? '';
+    return name.isEmpty ? 'Previously uploaded' : name;
   }
 
   @override
   void onClose() {
-    _razorpay.clear();
+    if (!kIsWeb) _razorpay.clear();
     // Dispose all controllers
     nameController.dispose();
     lastNameController.dispose();
@@ -510,7 +615,7 @@ class MembershipFormController extends GetxController {
                 'pin': '',
               },
       },
-      'familyDetails': {
+      'familyDetails': <String, dynamic>{
         'spouse': {
           'name': spouseNameController.text,
           'dob': spouseDobController.text,
@@ -519,14 +624,14 @@ class MembershipFormController extends GetxController {
         },
         'children': List.generate(
           numberOfChildren.value,
-          (index) => {
+          (index) => <String, dynamic>{
             'name': childrenNameControllers[index].text,
             'gender': childrenGenderOptions[index].value ?? '',
             'dob': childrenDobControllers[index].text,
           },
         ),
       },
-      'documents': {
+      'documents': <String, dynamic>{
         'profileImage': {
           'name': profileImageFile.value?.name ?? '',
           'type': profileImageFile.value?.extension == 'pdf'
@@ -559,6 +664,7 @@ class MembershipFormController extends GetxController {
   }
 
   Future<void> proceedToPayment() async {
+    if (paymentNeedsReview.value) return;
     if (!isConsentChecked.value) {
       Get.snackbar(
         'Validation Error',
@@ -636,7 +742,7 @@ class MembershipFormController extends GetxController {
   }
 
   Future<void> saveMembershipDetails() async {
-    if (idProofBase64.value.isEmpty) {
+    if (idProofBase64.value.isEmpty && !_hasSavedDocument('idProof')) {
       Get.snackbar(
         'Validation Error',
         'Please upload your Aadhaar Card',
@@ -647,7 +753,7 @@ class MembershipFormController extends GetxController {
     }
     if (selectedAddressProof.value == null ||
         selectedAddressProof.value!.isEmpty ||
-        addressProofBase64.value.isEmpty) {
+        (addressProofBase64.value.isEmpty && !_hasSavedDocument('addressProof'))) {
       Get.snackbar(
         'Validation Error',
         'Please select and upload your address proof.',
@@ -688,20 +794,55 @@ class MembershipFormController extends GetxController {
       final details = _buildMemberDetails();
       final personal = details['personalDetails'] as Map<String, dynamic>;
       final family = details['familyDetails'] as Map<String, dynamic>;
+      final documents = details['documents'] as Map<String, dynamic>;
+      for (final entry in {
+        'profileImage': profileImageBase64.value,
+        'idProof': idProofBase64.value,
+        'addressProof': addressProofBase64.value,
+      }.entries) {
+        if (entry.value.isEmpty && _hasSavedDocument(entry.key)) {
+          documents[entry.key] = _savedDocument(entry.key);
+        }
+      }
+      if (_savedProfile != null) {
+        final addressProof = Map<String, dynamic>.from(documents['addressProof']);
+        addressProof['proofType'] = selectedAddressProof.value;
+        documents['addressProof'] = addressProof;
+        documents['spouseId'] = _savedDocument('spouseId');
+        final familyVisible = selectedMarried.value == 'Married' ||
+            selectedMarried.value == 'Separated';
+        final savedChildren = _savedProfile!['familyMembers'];
+        if (!familyVisible) {
+          family['spouse'] = _savedProfile!['spouse'];
+          family['children'] = savedChildren;
+        } else if (savedChildren is List) {
+          final children = family['children'] as List;
+          for (var index = 0; index < children.length && index < savedChildren.length; index++) {
+            if (savedChildren[index] is Map) {
+              children[index] = {
+                ...Map<String, dynamic>.from(savedChildren[index]),
+                ...Map<String, dynamic>.from(children[index]),
+              };
+            }
+          }
+        }
+      }
       final response = await membershipRepo.savePostPaymentDetails(userId, {
-        'name': personal['fullName'],
-        'email': personal['email'],
-        'dob': personal['dob'],
-        'gender': personal['gender'],
-        'maritalStatus': personal['maritalStatus'],
-        'anniversary': personal['anniversary'],
-        'occupation': personal['occupation'],
-        'residenceAddress': personal['residenceAddress'],
-        'correspondenceAddress': personal['correspondenceAddress'],
-        'officeAddress': personal['officeAddress'],
+        'name': _savedProfile?['name'] ?? personal['fullName'],
+        'email': _savedProfile?['email'] ?? personal['email'],
+        'dob': _savedProfile?['dob'] ?? personal['dob'],
+        'gender': _savedProfile?['gender'] ?? personal['gender'],
+        'maritalStatus': _savedProfile?['maritalStatus'] ?? personal['maritalStatus'],
+        'anniversary': selectedMarried.value == 'Married'
+            ? personal['anniversary']
+            : (_savedProfile?['anniversary'] ?? personal['anniversary']),
+        'occupation': _savedProfile?['occupation'] ?? personal['occupation'],
+        'residenceAddress': _savedProfile?['residenceAddress'] ?? personal['residenceAddress'],
+        'correspondenceAddress': _savedProfile?['correspondenceAddress'] ?? personal['correspondenceAddress'],
+        'officeAddress': _savedProfile?['officeAddress'] ?? personal['officeAddress'],
         'spouse': family['spouse'],
         'familyMembers': family['children'],
-        'documents': details['documents'],
+        'documents': documents,
       });
       final responseData = _decodeApiResponse(response);
 
@@ -713,9 +854,7 @@ class MembershipFormController extends GetxController {
 
       final updatedUser = responseData['user'];
       if (updatedUser is Map<String, dynamic>) {
-        Get.find<AccountController>().userData.value = UserModel.fromJson(
-          updatedUser,
-        );
+        await Get.find<AccountController>().saveUser(UserModel.fromJson(updatedUser));
       }
 
       Get.offAllNamed(Routes.MEMBER_DETAILS);
@@ -782,9 +921,12 @@ class MembershipFormController extends GetxController {
         final verifyData = jsonDecode(verifyRes.body);
         final userModel = UserModel.fromJson(verifyData['user']);
 
-        // Save to AccountController
-        Get.find<AccountController>().userData.value = userModel;
-        Get.find<AccountController>().isLoggedIn.value = true;
+        if ((userModel.id ?? '').isEmpty ||
+            (userModel.membershipId ?? '').isEmpty) {
+          throw Exception('The paid member account could not be loaded.');
+        }
+        await Get.find<AccountController>().saveUser(userModel);
+        _savedProfile = Map<String, dynamic>.from(verifyData['user']);
 
         isSaved.value = true;
         currentStep.value = 2;
@@ -795,13 +937,15 @@ class MembershipFormController extends GetxController {
           colorText: Colors.white,
         );
       } else {
+        paymentNeedsReview.value = true;
         Get.snackbar(
           'Error',
-          'Payment verification failed. Please contact support.',
+          'Payment could not be confirmed. Do not pay again; contact support.',
         );
       }
     } catch (e) {
-      Get.snackbar('Error', 'Internal error during verification');
+      paymentNeedsReview.value = true;
+      Get.snackbar('Error', 'Payment could not be confirmed. Do not pay again; contact support.');
     } finally {
       isLoading.value = false;
     }

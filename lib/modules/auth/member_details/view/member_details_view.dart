@@ -16,6 +16,7 @@ import 'package:own_holiday_app/modules/home/controller/home_controller.dart';
 import 'package:own_holiday_app/modules/account/controller/account_controller.dart';
 import 'book_holiday_view.dart';
 import 'package:own_holiday_app/modules/dashboard/controller/dashboard_controller.dart';
+import 'package:own_holiday_app/modules/membership/controller/membership_form_controller.dart';
 
 // ─────────────────────────────────────────────
 //  MAIN MEMBER DETAILS VIEW
@@ -51,6 +52,37 @@ class MemberDetailsView extends GetView<MemberDetailsController> {
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                     child: Column(
                       children: [
+                        if (u.hasPendingMembershipDetails) ...[
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(16),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFFFF8E1),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppColors.primaryYellow),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Payment successful - details pending',
+                                  style: TextStyle(fontWeight: FontWeight.bold),
+                                ),
+                                const SizedBox(height: 6),
+                                const Text('Complete your family details and documents. You do not need to pay again.'),
+                                const SizedBox(height: 8),
+                                ElevatedButton(
+                                  onPressed: () => Get.toNamed(
+                                    Routes.MEMBERSHIP_FORM,
+                                    arguments: const ResumeMembershipDetails(),
+                                  ),
+                                  child: const Text('Complete Documents'),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 20),
+                        ],
                         FadeInUp(delay: const Duration(milliseconds: 100), child: _buildMembershipBanner(u)),
                         const SizedBox(height: 20),
                         FadeInUp(delay: const Duration(milliseconds: 150), child: _buildAccordionMenuSection(u)),

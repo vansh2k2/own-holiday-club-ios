@@ -104,6 +104,14 @@ flutter:
   #       - asset: fonts/TrajanPro.ttf
   #       - asset: fonts/TrajanPro_Bold.ttf
   #         weight: 700
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/images/icon/own_holiday_app_icon.png"
+  adaptive_icon_background: "#A80000"
+  adaptive_icon_foreground: "assets/images/icon/own_holiday_app_icon.png"
+  remove_alpha_ios: true
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
